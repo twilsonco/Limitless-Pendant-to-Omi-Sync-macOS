@@ -252,11 +252,19 @@ def _post_bin_batch(batch: list[Path], id_token: str, batch_num: int, total_batc
       - Exits with code 1 on error.
     """
     batch_label = f"batch {batch_num}/{total_batches}" if total_batches > 1 else "upload"
-    total_mb    = sum(bf.stat().st_size for bf in batch) / (1024 * 1024)
-    print(f"  [{batch_label}] {len(batch)} file(s), {total_mb:.1f} MB")
-
     file_handles = []
     files_param  = []
+
+    # Calculate timeout based on batch size.
+    # Processing involves: upload + Opus decode + VAD segmentation +
+    # Deepgram transcription (real-time) + speaker ID. Conservatively allow
+    # ~10s per MB, capped at 600s for max batches (~20MB).
+    total_bytes = sum(bf.stat().st_size for bf in batch)
+    total_mb    = total_bytes / (1024 * 1024)
+    timeout_sec = min(max(int(total_bytes / 4096), 180), 1200)  # ~2.5 MB/s → max ~20min
+
+    print(f"  [{batch_label}] {len(batch)} file(s), {total_mb:.1f} MB (timeout={timeout_sec}s)")
+
     try:
         for bf in batch:
             upload_name = make_upload_name(bf)
@@ -269,7 +277,7 @@ def _post_bin_batch(batch: list[Path], id_token: str, batch_num: int, total_batc
             OMI_SYNC_V2_URL,
             headers={"Authorization": f"Bearer {id_token}"},
             files=files_param,
-            timeout=120,
+            timeout=timeout_sec,
         )
     finally:
         for fh in file_handles:
