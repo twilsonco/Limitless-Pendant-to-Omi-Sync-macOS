@@ -161,6 +161,17 @@ MIN_VALID_TIMESTAMP_MS = 1_700_000_000_000
 # in one place and is easy to tune.
 SAFE_PAGE_LIMIT = 2000
 
+# Gap detection timeout (in seconds) — exposed via GAP_DETECTION_TIMEOUT_SECONDS env var.
+# If a page's timestamp differs from the expected cumulative time by more than this,
+# a new .bin file is started. Set to None to disable gap detection entirely.
+def _get_gap_timeout_seconds() -> float | None:
+    val = os.getenv("GAP_DETECTION_TIMEOUT_SECONDS", "60")
+    try:
+        seconds = float(val)
+        return seconds if seconds > 0 else None
+    except ValueError:
+        return 60.0
+
 
 # ==========================================
 # DATA CLASSES
@@ -1781,9 +1792,15 @@ async def download_audio(
                     # We commit the current file and start a new one.
                     gap_detected = False
                     if opus_frames:
-                        if batch_min_timestamp is not None and valid_timestamp is not None and streamer.has_data():
+                        _gap_timeout_ms: float | None = (_get_gap_timeout_seconds() or 0) * 1000
+                        if (
+                            batch_min_timestamp is not None
+                            and valid_timestamp is not None
+                            and streamer.has_data()
+                            and _gap_timeout_ms > 0
+                        ):
                             expected_time_ms = batch_min_timestamp + int((streamer.frame_count / FRAMES_PER_SECOND) * 1000)
-                            if abs(valid_timestamp - expected_time_ms) > 60_000:
+                            if abs(valid_timestamp - expected_time_ms) > _gap_timeout_ms:
                                 # Don't split if this is the literal last page — that would
                                 # create an empty file for the final few frames.
                                 if page_index < end_page:
