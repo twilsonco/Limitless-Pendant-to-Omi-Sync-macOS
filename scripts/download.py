@@ -94,7 +94,7 @@ try:
     try:
         bleak_exc_module = importlib.import_module("bleak.exc")
         BleakBluetoothNotAvailableError = getattr(
-            bleak_exc_module, "BleakBluetoothNotAvailableError"
+            bleak_exc_module, "BleakDeviceNotFoundError", RuntimeError
         )
     except ModuleNotFoundError:
         BleakBluetoothNotAvailableError = RuntimeError
